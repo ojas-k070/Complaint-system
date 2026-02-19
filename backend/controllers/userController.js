@@ -73,13 +73,8 @@ const loginUser = async (req, res) => {
 // @route   GET /api/users/profile
 const getProfile = async (req, res) => {
   try {
-    // req.user is already set by the protect middleware
-    const user = await User.findById(req.user._id).select("-password");
-    if (user) {
-      res.json(user);
-    } else {
-      res.status(404).json({ message: "User not found" });
-    }
+    const user = await User.findById(req.user._id).select("-password"); // This will now include 'coins' 
+    res.json(user);
   } catch (error) {
     res.status(500).json({ message: "Error fetching profile" });
   }

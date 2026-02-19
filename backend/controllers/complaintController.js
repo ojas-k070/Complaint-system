@@ -1,7 +1,8 @@
 const Complaint = require("../models/Complaint");
-const axios = require("axios"); // Added for Geocoding API calls
+const User = require("../models/User"); // Required for the coins system
+const axios = require("axios");
 
-// @desc    Create new complaint with Reverse Geocoding
+// 1. Create Complaint
 const createComplaint = async (req, res) => {
   try {
     const { title, description, category, lat, lng } = req.body;
@@ -10,8 +11,6 @@ const createComplaint = async (req, res) => {
     }
 
     let address = "";
-
-    // NEW: Convert coordinates to address name using OpenStreetMap (Nominatim)
     if (lat && lng) {
       try {
         const geoRes = await axios.get(
@@ -20,7 +19,6 @@ const createComplaint = async (req, res) => {
         );
         address = geoRes.data.display_name || "Address not found";
       } catch (err) {
-        console.error("Geocoding Error:", err);
         address = "Location captured, but address lookup failed";
       }
     }
@@ -34,19 +32,18 @@ const createComplaint = async (req, res) => {
       location: {
         lat: lat ? parseFloat(lat) : null,
         lng: lng ? parseFloat(lng) : null,
-        address: address // Saving the exact location name here
+        address: address
       }
     });
 
     const savedComplaint = await complaint.save();
     res.status(201).json(savedComplaint);
   } catch (error) {
-    console.error(error);
     res.status(500).json({ message: "Server error creating complaint" });
   }
 };
 
-// @desc    Get complaints (Admin sees all, User sees own)
+// 2. Get Complaints
 const getComplaints = async (req, res) => {
   try {
     let complaints;
@@ -61,23 +58,30 @@ const getComplaints = async (req, res) => {
   }
 };
 
-// @desc    Update status and add Admin Remark
+// 3. Update Status (With Coin Reward)
 const updateComplaintStatus = async (req, res) => {
   try {
-    const { status, adminRemark } = req.body; 
-    const complaint = await Complaint.findByIdAndUpdate(
-      req.params.id,
-      { status, adminRemark },
-      { new: true } 
-    );
+    const { status, adminRemark } = req.body;
+    const complaint = await Complaint.findById(req.params.id);
     if (!complaint) return res.status(404).json({ message: "Not found" });
+
+    const isNowResolved = status === "Resolved" && complaint.status !== "Resolved";
+
+    complaint.status = status;
+    complaint.adminRemark = adminRemark;
+    await complaint.save();
+
+    if (isNowResolved) {
+      await User.findByIdAndUpdate(complaint.user, { $inc: { coins: 20 } });
+    }
+
     res.json(complaint);
   } catch (error) {
     res.status(500).json({ message: "Update failed" });
   }
 };
 
-// @desc    Delete a complaint
+// 4. Delete Complaint
 const deleteComplaint = async (req, res) => {
   try {
     await Complaint.findByIdAndDelete(req.params.id);
@@ -87,7 +91,7 @@ const deleteComplaint = async (req, res) => {
   }
 };
 
-// @desc    Get stats for the Admin Chart
+// 5. Get Category Stats
 const getCategoryStats = async (req, res) => {
   try {
     const stats = await Complaint.aggregate([
@@ -100,4 +104,11 @@ const getCategoryStats = async (req, res) => {
   }
 };
 
-module.exports = { createComplaint, getComplaints, updateComplaintStatus, deleteComplaint, getCategoryStats };
+// CRITICAL: All functions must be listed here
+module.exports = { 
+  createComplaint, 
+  getComplaints, 
+  updateComplaintStatus, 
+  deleteComplaint, 
+  getCategoryStats 
+};
