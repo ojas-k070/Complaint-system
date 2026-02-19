@@ -22,16 +22,20 @@ const complaintSchema = new mongoose.Schema({
     type: String,
     default: null,
   },
-  // NEW: Location object to store coordinates
   location: {
     lat: { type: Number, default: null },
     lng: { type: Number, default: null },
-    address: { type: String, default: "" } // Store a readable address if needed later
+    address: { type: String, default: "" }
   },
   status: {
     type: String,
     enum: ["Pending", "In Progress", "Resolved"],
     default: "Pending",
+  },
+  // NEW: Field for Admin to provide feedback to the User
+  adminRemark: {
+    type: String,
+    default: "" 
   },
   createdAt: {
     type: Date,

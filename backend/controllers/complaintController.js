@@ -1,25 +1,40 @@
 const Complaint = require("../models/Complaint");
+const axios = require("axios"); // Added for Geocoding API calls
 
-// @desc    Create new complaint
+// @desc    Create new complaint with Reverse Geocoding
 const createComplaint = async (req, res) => {
   try {
-    // 1. Destructure title, description, category, and NEW lat/lng from req.body
     const { title, description, category, lat, lng } = req.body;
-
     if (!title || !description || !category) {
       return res.status(400).json({ message: "Please fill all required fields" });
     }
 
-    // 2. Create the complaint with the location object
+    let address = "";
+
+    // NEW: Convert coordinates to address name using OpenStreetMap (Nominatim)
+    if (lat && lng) {
+      try {
+        const geoRes = await axios.get(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+          { headers: { "User-Agent": "ComplaintSystem/1.0" } }
+        );
+        address = geoRes.data.display_name || "Address not found";
+      } catch (err) {
+        console.error("Geocoding Error:", err);
+        address = "Location captured, but address lookup failed";
+      }
+    }
+
     const complaint = new Complaint({
       title,
       description,
       category,
-      user: req.user._id, 
+      user: req.user._id,
       image: req.file ? req.file.filename : null,
       location: {
         lat: lat ? parseFloat(lat) : null,
-        lng: lng ? parseFloat(lng) : null
+        lng: lng ? parseFloat(lng) : null,
+        address: address // Saving the exact location name here
       }
     });
 
@@ -31,14 +46,14 @@ const createComplaint = async (req, res) => {
   }
 };
 
-// @desc    Get all complaints (Admin sees all, User sees own)
+// @desc    Get complaints (Admin sees all, User sees own)
 const getComplaints = async (req, res) => {
   try {
     let complaints;
     if (req.user.role === "admin") {
-      complaints = await Complaint.find().populate("user", "name email");
+      complaints = await Complaint.find().sort({ createdAt: -1 }).populate("user", "name email");
     } else {
-      complaints = await Complaint.find({ user: req.user._id });
+      complaints = await Complaint.find({ user: req.user._id }).sort({ createdAt: -1 });
     }
     res.json(complaints);
   } catch (error) {
@@ -46,22 +61,23 @@ const getComplaints = async (req, res) => {
   }
 };
 
-// @desc    Update status
+// @desc    Update status and add Admin Remark
 const updateComplaintStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, adminRemark } = req.body; 
     const complaint = await Complaint.findByIdAndUpdate(
       req.params.id,
-      { status },
-      { new: true }
+      { status, adminRemark },
+      { new: true } 
     );
+    if (!complaint) return res.status(404).json({ message: "Not found" });
     res.json(complaint);
   } catch (error) {
     res.status(500).json({ message: "Update failed" });
   }
 };
 
-// @desc    Delete complaint
+// @desc    Delete a complaint
 const deleteComplaint = async (req, res) => {
   try {
     await Complaint.findByIdAndDelete(req.params.id);
@@ -71,23 +87,12 @@ const deleteComplaint = async (req, res) => {
   }
 };
 
-// @desc    Get count of complaints grouped by Category
+// @desc    Get stats for the Admin Chart
 const getCategoryStats = async (req, res) => {
   try {
     const stats = await Complaint.aggregate([
-      {
-        $group: {
-          _id: "$category",
-          count: { $sum: 1 },
-        },
-      },
-      {
-        $project: {
-          name: "$_id",
-          value: "$count",
-          _id: 0
-        }
-      }
+      { $group: { _id: "$category", count: { $sum: 1 } } },
+      { $project: { name: "$_id", value: "$count", _id: 0 } }
     ]);
     res.json(stats);
   } catch (error) {
@@ -95,10 +100,4 @@ const getCategoryStats = async (req, res) => {
   }
 };
 
-module.exports = {
-  createComplaint,
-  getComplaints,
-  updateComplaintStatus,
-  deleteComplaint,
-  getCategoryStats
-};
+module.exports = { createComplaint, getComplaints, updateComplaintStatus, deleteComplaint, getCategoryStats };
