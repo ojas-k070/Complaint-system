@@ -13,6 +13,7 @@ app.use("/uploads", express.static("uploads"));
 
 app.use("/api/users", require("./routes/userRoutes"));
 app.use("/api/complaints", require("./routes/complaintRoutes"));
+app.use("/api/notifications", require("./routes/notificationRoutes"));
 
 mongoose.connect(process.env.MONGO_URI)
 .then(() => console.log("MongoDB Connected"))

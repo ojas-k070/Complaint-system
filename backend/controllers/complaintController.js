@@ -2,6 +2,24 @@ const Complaint = require("../models/Complaint");
 const User = require("../models/User"); // Required for the coins system
 const axios = require("axios");
 
+// Department auto-routing helper based on category
+const assignDepartment = (category) => {
+  const cat = (category || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (cat.includes("elect") || cat.includes("light")) {
+    return "Electrical";
+  }
+  if (cat.includes("plumb") || cat.includes("water")) {
+    return "Water & Sanitation";
+  }
+  if (cat.includes("road") || cat.includes("pothole") || cat.includes("infra")) {
+    return "Public Works";
+  }
+  if (cat.includes("waste") || cat.includes("garb") || cat.includes("sanit")) {
+    return "Sanitation & Waste";
+  }
+  return "General Administration";
+};
+
 // 1. Create Complaint
 const createComplaint = async (req, res) => {
   try {
@@ -23,10 +41,13 @@ const createComplaint = async (req, res) => {
       }
     }
 
+    const department = assignDepartment(category);
+
     const complaint = new Complaint({
       title,
       description,
       category,
+      department,
       user: req.user._id,
       image: req.file ? req.file.filename : null,
       location: {
@@ -65,7 +86,10 @@ const updateComplaintStatus = async (req, res) => {
     const complaint = await Complaint.findById(req.params.id);
     if (!complaint) return res.status(404).json({ message: "Not found" });
 
-    const isNowResolved = status === "Resolved" && complaint.status !== "Resolved";
+    const oldStatus = complaint.status;
+    const oldRemark = complaint.adminRemark;
+
+    const isNowResolved = status === "Resolved" && oldStatus !== "Resolved";
 
     complaint.status = status;
     complaint.adminRemark = adminRemark;
@@ -73,6 +97,31 @@ const updateComplaintStatus = async (req, res) => {
 
     if (isNowResolved) {
       await User.findByIdAndUpdate(complaint.user, { $inc: { coins: 20 } });
+    }
+
+    // Trigger Notification for Status change or new Official Response
+    const statusChanged = oldStatus !== status;
+    const remarkChanged = adminRemark && oldRemark !== adminRemark;
+
+    if (statusChanged || remarkChanged) {
+      try {
+        const Notification = require("../models/Notification");
+        let message = `Update: Your report "${complaint.title}" has been updated by the Admin.`;
+        if (statusChanged && remarkChanged) {
+          message = `Update: Your report "${complaint.title}" status is now "${status}" and the Admin noted: "${adminRemark}"`;
+        } else if (statusChanged) {
+          message = `Update: Your report "${complaint.title}" status is now "${status}"`;
+        } else if (remarkChanged) {
+          message = `Update: Admin posted an official response to your report "${complaint.title}": "${adminRemark}"`;
+        }
+
+        await Notification.create({
+          user: complaint.user,
+          message,
+        });
+      } catch (notiError) {
+        console.error("Failed to create notification:", notiError);
+      }
     }
 
     res.json(complaint);

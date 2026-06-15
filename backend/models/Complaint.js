@@ -37,6 +37,10 @@ const complaintSchema = new mongoose.Schema({
     type: String,
     default: "" 
   },
+  department: {
+    type: String,
+    default: "General Administration"
+  },
   createdAt: {
     type: Date,
     default: Date.now,
